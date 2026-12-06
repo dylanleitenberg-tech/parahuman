@@ -112,7 +112,15 @@
   const CLICK_PX = 4, CLICK_MS = 400;
   const DOUBLE_MS = 500, DOUBLE_PX = 24;
   const WHEEL_K = 0.0015, PINCH_K = 0.01;
-  const HOME = { x: -1.2, y: 0.5, d: 3.2 };   // the three-quarter view a model arrives at
+  // The view a model arrives at. The worm's long axis is model x; the yaw (y)
+  // is applied first, so at a small yaw the worm lies across the screen and
+  // the pitch (x) only rolls it about its own axis. The old view (x -1.2,
+  // y 0.5) stood it on a diagonal, and a full turntable turn swung it end-on
+  // to the camera twice a revolution.
+  const HOME = { x: -0.42, y: Math.PI + 0.32, d: 3.2 };   // nose (+x) nearest, on the left; the tail and its stake behind
+  // The idle turntable sways the yaw +-SWAY about where it started instead
+  // of turning all the way round, so a long part never points at the lens.
+  const SWAY = 0.28, SWAY_STEP = 0.006;
 
   class ModelViewer {
     constructor() {
@@ -794,7 +802,8 @@
       if (this.asm && this.asm.ready) this.asm.reassemble();
       this.target = { x: HOME.x, y: HOME.y };
       this.targetPan = { x: 0, y: 0 };
-      this.targetDistance = HOME.d;
+      this.targetDistance = this.asm && this.asm.ready ? this.asm.homeFit() : HOME.d;
+      this._swayC = null;
       this.spin = true;
     }
 
@@ -830,7 +839,11 @@
       }
 
       if (this.asm && this.asm.ready) this.asm.tick(now);
-      if (this.spin) this.target.y += 0.0035;
+      if (this.spin) {
+        if (this._swayC == null) { this._swayC = this.target.y; this._swayP = 0; }
+        this._swayP += SWAY_STEP;
+        this.target.y = this._swayC + SWAY * Math.sin(this._swayP);
+      } else this._swayC = null;
 
       // Ease toward the target so tracking jitter does not shake the model.
       this.rotation.x += (this.target.x - this.rotation.x) * 0.18;
@@ -893,6 +906,7 @@
   ModelViewer.parseSTL = parseSTL;
   ModelViewer.creasedNormals = creasedNormals;
   ModelViewer.clampZoom = clampZoom;
+  ModelViewer.SWAY = SWAY;
   ModelViewer.mouse = { ORBIT_PER_HEIGHT, CLICK_PX, CLICK_MS, DOUBLE_MS, WHEEL_K, PINCH_K, HOME };
   global.ModelViewer = ModelViewer;
 })(window);

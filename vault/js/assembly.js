@@ -330,11 +330,12 @@
     /* Camera distance that fits these boxes (assembly frame, moved to where
        they are going) in the view at the rotation the model is turned to:
        a long thin segment seen end-on or broadside fills the frame either way. */
-    _fit(boxes, around) {
+    _fit(boxes, around, wide) {
       const v = this.viewer;
       const cam = v.camera;
       const tv = Math.tan((cam ? cam.fov : 42) * Math.PI / 360);
-      const th = tv * (cam ? cam.aspect : 1.6) * 0.7;           // the card covers the right of the view
+      // the card covers the right of the view; at home it only shows while a piece is pointed at
+      const th = tv * (cam ? cam.aspect : 1.6) * (wide ? 0.86 : 0.7);
       const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(v.target.x, v.target.y, 0));
       let d = 0;
       const p = new THREE.Vector3();
@@ -348,15 +349,16 @@
       return global.ModelViewer.clampZoom(d * 1.12);
     }
 
-    /* The assembled machine framed so it stays in view through a whole turn
-       of the turntable: a 4.5 m worm is a sliver at the distance that suits
-       a compact part. */
+    /* The assembled machine framed so it stays in view through the
+       turntable's sway (model.js SWAY), not a whole turn: fitting
+       a 4.7 m worm for the end-on angle left it a sliver broadside. */
     homeFit() {
       const v = this.viewer, yaw = v.target.y;
       let d = 0;
-      for (let k = 0; k < 16; k++) {
-        v.target.y = yaw + k * Math.PI / 8;
-        d = Math.max(d, this._fit([this.root.box], this.root.c0));
+      const sway = global.ModelViewer.SWAY || 0;
+      for (let k = -4; k <= 4; k++) {
+        v.target.y = yaw + k * sway / 4;
+        d = Math.max(d, this._fit([this.root.box], this.root.c0, true));
       }
       v.target.y = yaw;
       return d;
@@ -413,13 +415,29 @@
       }
       this.anim = items.length ? { t0: performance.now(), items } : null;
       // The camera: onto the piece taken out, or back to where it was before.
+      // Still idling (nobody has turned it): settle at the middle of the sway
+      // first, so the fit is not made from the sway's steepest end.
+      if (v.spin && v._swayC != null && !goingHome) v.target.y = v._swayC;
       v.spin = false;
       if (goingHome && this.home) {
         v.targetDistance = this.home.d;
         v.targetPan = { x: this.home.pan.x, y: this.home.pan.y };
       } else if (!goingHome) {
-        v.targetDistance = this._fit(boxes, around);
+        // the whole machine exploded shows no card until a piece is pointed at
+        const whole = path.length === 1;
+        v.targetDistance = this._fit(boxes, around, whole);
         v.targetPan = { x: 0, y: 0 };
+        if (whole && exploded && boxes.length) {
+          // The pieces fly out in a cloud whose middle is not the machine's
+          // centre: aim at the cloud's middle and fit about that instead.
+          const u = new THREE.Box3();
+          boxes.forEach((b) => u.union(b));
+          const c = u.getCenter(new THREE.Vector3());
+          const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(v.target.x, v.target.y, 0));
+          const q = c.clone().sub(around).multiplyScalar(this.scale).applyMatrix4(rot);
+          v.targetDistance = global.ModelViewer.clampZoom(this._fit(boxes, c, true) + q.z);
+          v.targetPan = { x: q.x, y: q.y };
+        }
       }
       this._crumbs();
       this._card();
